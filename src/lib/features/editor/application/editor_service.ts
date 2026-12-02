@@ -1,9 +1,11 @@
+import type { FrontmatterOptions } from "@otterly/markdown-editor";
 import type {
-  AnnotationOptions,
-  FrontmatterOptions,
-} from "@otterly/markdown-editor";
+  AnnotationLayoutSnapshot,
+  SelectionQuote,
+} from "$lib/features/annotation";
 import type {
   BufferRestorePolicy,
+  EditorAnnotationSyncInput,
   EditorPort,
   EditorSession,
 } from "$lib/features/editor/ports";
@@ -35,7 +37,6 @@ function note_name_from_path(path: string): string {
 
 export type EditorServiceCallbacks = {
   resolve_frontmatter_reference?: FrontmatterOptions["resolve_id"];
-  annotations?: AnnotationOptions;
   on_reference_click?: (path: string) => void;
   on_internal_link_click: (
     raw_path: string,
@@ -49,6 +50,10 @@ export type EditorServiceCallbacks = {
     note_path: NotePath,
     image: PastedImagePayload,
   ) => void;
+  on_annotation_request?: (selection: SelectionQuote) => void;
+  on_annotation_click?: (id: string) => void;
+  on_annotation_layout?: (snapshot: AnnotationLayoutSnapshot) => void;
+  on_scroll?: (scroll_top: number) => void;
 };
 
 type EditorFlushResult = {
@@ -66,28 +71,17 @@ export class EditorService {
   private navigation_revision = 0;
   private pending_target: {
     path: string;
-    target: { fragment: string } | { line: number };
+    fragment: string;
   } | null = null;
+  private pending_annotations: EditorAnnotationSyncInput | null = null;
 
   refresh_frontmatter(): void {
     this.session?.refresh_frontmatter?.();
   }
 
   reveal_heading(path: string, fragment: string): void {
-    this.reveal(path, { fragment });
-  }
-
-  reveal_line(path: string, line: number): void {
-    this.reveal(path, { line });
-  }
-
-  // Applied once the note is in the editor, which may be after it opens.
-  private reveal(
-    path: string,
-    target: { fragment: string } | { line: number },
-  ): void {
     this.navigation_revision++;
-    this.pending_target = { path, target };
+    this.pending_target = { path, fragment };
     this.apply_pending_target();
   }
 
@@ -108,14 +102,21 @@ export class EditorService {
         this.active_note?.meta.path !== request.path
       )
         return;
-      if ("fragment" in request.target)
-        session.reveal_heading?.(request.target.fragment);
-      else session.reveal_line?.(request.target.line);
+      session.reveal_heading?.(request.fragment);
     });
   }
 
-  insert_after_selected_block(text: string): boolean {
-    return this.session?.insert_after_selected_block?.(text) ?? false;
+  set_annotations(input: EditorAnnotationSyncInput): void {
+    this.pending_annotations = input;
+    this.session?.set_annotations?.(input);
+  }
+
+  reveal_annotation(id: string): void {
+    this.session?.reveal_annotation?.(id);
+  }
+
+  get_selection_quote(): SelectionQuote | null {
+    return this.session?.get_selection_quote?.() ?? null;
   }
 
   constructor(
@@ -443,6 +444,22 @@ export class EditorService {
           this.callbacks.on_image_paste_requested(id, path, image);
         });
       },
+      on_annotation_request: (selection: SelectionQuote) => {
+        if (!this.is_generation_current(generation)) return;
+        this.callbacks.on_annotation_request?.(selection);
+      },
+      on_annotation_click: (id: string) => {
+        if (!this.is_generation_current(generation)) return;
+        this.callbacks.on_annotation_click?.(id);
+      },
+      on_annotation_layout: (snapshot: AnnotationLayoutSnapshot) => {
+        if (!this.is_generation_current(generation)) return;
+        this.callbacks.on_annotation_layout?.(snapshot);
+      },
+      on_scroll: (scroll_top: number) => {
+        if (!this.is_generation_current(generation)) return;
+        this.callbacks.on_scroll?.(scroll_top);
+      },
     };
 
     if (this.search_service) {
@@ -470,9 +487,6 @@ export class EditorService {
       root: host_root,
       resolve_frontmatter_reference:
         this.callbacks.resolve_frontmatter_reference,
-      ...(this.callbacks.annotations
-        ? { annotations: this.callbacks.annotations }
-        : {}),
       initial_markdown: active_note.markdown,
       note_path: active_note.meta.path,
       vault_id: this.vault_store.vault?.id ?? null,
@@ -485,6 +499,9 @@ export class EditorService {
     }
 
     this.session = next_session;
+    if (this.pending_annotations) {
+      next_session.set_annotations?.(this.pending_annotations);
+    }
     this.apply_pending_target();
   }
 

@@ -1,7 +1,9 @@
+import type { FrontmatterOptions } from "@otterly/markdown-editor";
 import type {
-  AnnotationOptions,
-  FrontmatterOptions,
-} from "@otterly/markdown-editor";
+  AnnotationAnchor,
+  AnnotationLayoutSnapshot,
+  SelectionQuote,
+} from "$lib/features/annotation";
 import type { VaultId } from "$lib/shared/types/ids";
 import type {
   CodeBlockViewStates,
@@ -21,6 +23,13 @@ export type BufferConfig = {
 
 export type BufferRestorePolicy = "reuse_cache" | "fresh";
 
+export type EditorAnnotationSyncInput = {
+  base_ranges: ReadonlyArray<{ id: string; from: number; to: number }>;
+  local_ranges: ReadonlyArray<{ id: string; from: number; to: number }>;
+  active_id: string | null;
+  draft_range: AnnotationAnchor | null;
+};
+
 export type EditorSession = {
   destroy: () => void;
   set_markdown: (markdown: string) => void;
@@ -38,10 +47,9 @@ export type EditorSession = {
   focus: () => void;
   refresh_frontmatter?: () => void;
   reveal_heading?: (fragment: string) => void;
-  // Scrolls to a 1-based line of the saved source.
-  reveal_line?: (line: number) => void;
-  // New lines after the block holding the selection; false if not inserted.
-  insert_after_selected_block?: (text: string) => boolean;
+  set_annotations?: (input: EditorAnnotationSyncInput) => void;
+  reveal_annotation?: (id: string) => void;
+  get_selection_quote?: () => SelectionQuote | null;
   // Switches a Markdown note between its rich and source views. Does nothing
   // for other files.
   toggle_source_mode: () => void;
@@ -75,11 +83,14 @@ export type EditorEventHandlers = {
   on_file_link_click?: (file_path: string) => void;
   on_image_paste_requested?: (payload: PastedImagePayload) => void;
   on_wiki_suggest_query?: (query: string) => void;
+  on_annotation_request?: (selection: SelectionQuote) => void;
+  on_annotation_click?: (id: string) => void;
+  on_annotation_layout?: (snapshot: AnnotationLayoutSnapshot) => void;
+  on_scroll?: (scroll_top: number) => void;
 };
 
 export type EditorSessionConfig = {
   resolve_frontmatter_reference?: FrontmatterOptions["resolve_id"];
-  annotations?: AnnotationOptions;
   root: HTMLElement;
   initial_markdown: string;
   note_path: string;

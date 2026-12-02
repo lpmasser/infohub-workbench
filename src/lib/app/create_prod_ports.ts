@@ -41,7 +41,7 @@ export function create_prod_ports(): { ports: Ports; session: WebSessionPort } {
     session: create_web_session_adapter(api, events),
     ports: {
       infohub: create_infohub_web_adapter(api, events),
-      annotations: create_annotations_web_adapter(api),
+      annotations: create_annotations_web_adapter(api, events),
       location: create_location_web_adapter(),
       vault: create_vault_web_adapter(api),
       notes: create_notes_web_adapter(files),

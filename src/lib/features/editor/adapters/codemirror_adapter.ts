@@ -1,8 +1,10 @@
 import {
+  ChangeSet,
   Compartment,
   EditorSelection,
   Text,
   EditorState,
+  type ChangeDesc,
   type Extension,
 } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -15,8 +17,6 @@ import {
   syntaxTreeAvailable,
 } from "@codemirror/language";
 import {
-  annotations,
-  insert_after_selected_block,
   callouts,
   clipboard,
   code_blocks,
@@ -45,7 +45,20 @@ import {
   type MarkdownPlugin,
   type WikiSuggestion,
 } from "@otterly/markdown-editor";
-import type { EditorPort, EditorSession, BufferConfig } from "../ports";
+import type {
+  EditorAnnotationSyncInput,
+  EditorPort,
+  EditorSession,
+  BufferConfig,
+} from "../ports";
+import {
+  annotation_highlight_state,
+  annotation_highlights_extension,
+  bom_prefix_length,
+  extract_selection_quote,
+  set_annotation_highlights,
+  type MappedAnnotationRange,
+} from "./annotation_highlights";
 import type { AssetPath, VaultId } from "$lib/shared/types/ids";
 import { as_asset_path } from "$lib/shared/types/ids";
 import type {
@@ -54,7 +67,10 @@ import type {
   EditorViewMode,
   CodeBlockViewStates,
 } from "$lib/shared/types/editor";
-import { resolve_relative_asset_path } from "$lib/features/note";
+import {
+  is_draft_note_path,
+  resolve_relative_asset_path,
+} from "$lib/features/note";
 import { count_words } from "$lib/shared/utils/count_words";
 import { is_markdown_path } from "$lib/shared/utils/path";
 import { create_logger } from "$lib/shared/utils/logger";
@@ -89,6 +105,7 @@ type BufferEntry = {
   is_markdown: boolean;
   state: EditorState;
   baseline: Text;
+  changes_since_base: ChangeDesc;
   words: number;
   counted_document: Text | null;
 };
@@ -167,7 +184,6 @@ export function create_codemirror_editor_port(
             config.resolve_frontmatter_reference?.(id, field),
           open_reference: (path) => events.on_reference_click?.(path),
         }),
-        ...(config.annotations ? [annotations(config.annotations)] : []),
         callouts(),
         code_blocks({
           languages: code_languages,
@@ -247,6 +263,13 @@ export function create_codemirror_editor_port(
       let metrics_theme_index = 0;
       const extensions: Extension = [
         metrics_compartment.of(metrics_themes[0] ?? []),
+        annotation_highlights_extension({
+          can_create: () => !is_draft_note_path(current.note_path),
+          on_request: (selection) => events.on_annotation_request?.(selection),
+          on_click: (id) => events.on_annotation_click?.(id),
+          on_layout: (snapshot) => events.on_annotation_layout?.(snapshot),
+          on_scroll: (scroll_top) => events.on_scroll?.(scroll_top),
+        }),
         // CodeMirror catches exceptions from plugins, listeners, and widgets
         // and only prints them to the console. Send them to the app log.
         EditorView.exceptionSink.of((exception: unknown) => {
@@ -258,6 +281,9 @@ export function create_codemirror_editor_port(
         EditorView.updateListener.of((update) => {
           current.state = update.state;
           if (update.docChanged) {
+            current.changes_since_base = current.changes_since_base.composeDesc(
+              update.changes,
+            );
             cancel_word_count();
             publish_dirty();
             if (notify_timer) clearTimeout(notify_timer);
@@ -327,6 +353,9 @@ export function create_codemirror_editor_port(
             selection: EditorSelection.single(0, view.state.doc.length),
           });
           insert_markdown_source(view, markdown);
+          current.changes_since_base = ChangeSet.empty(
+            view.state.doc.length,
+          ).desc;
         },
         insert_text_at_cursor(text) {
           insert_markdown_source(view, text);
@@ -384,19 +413,46 @@ export function create_codemirror_editor_port(
             focus_editor();
           }
         },
-        // Lines match the saved source: line endings are normalized but not
-        // added or removed. Only scrolls: a caret there would turn a rendered
-        // block (an annotation card) back into source.
-        reveal_line(line) {
-          const target = view.state.doc.line(
-            Math.min(Math.max(1, line), view.state.doc.lines),
-          ).from;
+        set_annotations(input: EditorAnnotationSyncInput) {
+          const existing = view.state.field(annotation_highlight_state);
+          const existing_by_id = new Map(
+            existing.ranges.map((range) => [range.id, range]),
+          );
+          const bom = bom_prefix_length(view.state);
+          const base_len = current.changes_since_base.length;
+          const ranges: MappedAnnotationRange[] = [];
+          for (const item of input.base_ranges) {
+            const from = current.changes_since_base.mapPos(
+              Math.max(0, Math.min(base_len, item.from + bom)),
+              1,
+            );
+            const to = current.changes_since_base.mapPos(
+              Math.max(0, Math.min(base_len, item.to + bom)),
+              -1,
+            );
+            if (to > from) ranges.push({ id: item.id, from, to });
+          }
+          for (const item of input.local_ranges) {
+            const live = existing_by_id.get(item.id);
+            ranges.push(live ?? { id: item.id, from: item.from, to: item.to });
+          }
           view.dispatch({
-            effects: EditorView.scrollIntoView(target, { y: "center" }),
+            effects: set_annotation_highlights.of({
+              ranges,
+              active_id: input.active_id,
+              draft_range: input.draft_range,
+            }),
           });
         },
-        insert_after_selected_block: (text) =>
-          insert_after_selected_block(view, text),
+        reveal_annotation(id: string) {
+          const { ranges } = view.state.field(annotation_highlight_state);
+          const target = ranges.find((range) => range.id === id);
+          if (!target) return;
+          view.dispatch({
+            effects: EditorView.scrollIntoView(target.from, { y: "center" }),
+          });
+        },
+        get_selection_quote: () => extract_selection_quote(view),
         restore_cursor,
         get_scroll_top: () => view.scrollDOM.scrollTop,
         set_scroll_top(value) {
@@ -416,6 +472,9 @@ export function create_codemirror_editor_port(
             saved_markdown === undefined
               ? get_markdown_source_document(buffer.state)
               : Text.of(saved_markdown.split("\n"));
+          buffer.changes_since_base = ChangeSet.empty(
+            buffer.state.doc.length,
+          ).desc;
           if (buffer === current) publish_dirty();
         },
         is_dirty: () =>
@@ -505,6 +564,7 @@ export function create_codemirror_editor_port(
           is_markdown,
           state,
           baseline: get_markdown_source_document(state),
+          changes_since_base: ChangeSet.empty(state.doc.length).desc,
           words: 0,
           counted_document: null,
         };

@@ -9,7 +9,8 @@ import type { WebFileChange } from "$lib/shared/adapters/web/web_files";
 export type WebEvent =
   | { type: "snapshot_lost" }
   | { type: "files"; changes: WebFileChange[] }
-  | { type: "sync"; status: unknown };
+  | { type: "sync"; status: unknown }
+  | { type: "annotations"; source: string };
 
 type Listener = (event: WebEvent) => void;
 
@@ -113,6 +114,12 @@ export class WebEvents {
       const data = parse((event as MessageEvent<string>).data);
       if (data?.version === 1) this.emit({ type: "sync", status: data.status });
       else this.protocol_error("sync");
+    });
+    source.addEventListener("annotations", (event) => {
+      const data = parse((event as MessageEvent<string>).data);
+      if (data?.version === 1 && typeof data.source === "string")
+        this.emit({ type: "annotations", source: data.source });
+      else this.protocol_error("annotations");
     });
     source.onerror = () => {
       if (source !== this.source || source.readyState !== EventSource.CLOSED)

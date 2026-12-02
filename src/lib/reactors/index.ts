@@ -1,6 +1,10 @@
 import { create_workspace_queries_reactor } from "./workspace_queries.reactor.svelte";
+import { create_annotation_sync_reactor } from "./annotation_sync.reactor.svelte";
 import type { InfoHubService, InfoHubStore } from "$lib/features/infohub";
-import type { AnnotationService } from "$lib/features/annotation";
+import type {
+  AnnotationService,
+  AnnotationStore,
+} from "$lib/features/annotation";
 import type { DeepLinkService, DeepLinkStore } from "$lib/features/deep_link";
 import { create_deep_link_sync_reactor } from "$lib/reactors/deep_link_sync.reactor.svelte";
 import { create_filetree_follow_reactor } from "$lib/reactors/filetree_follow.reactor.svelte";
@@ -39,6 +43,7 @@ import type { ActionRegistry } from "$lib/app/action_registry/action_registry";
 export type ReactorContext = {
   infohub_service: InfoHubService;
   annotation_service: AnnotationService;
+  annotation_store: AnnotationStore;
   deep_link_service: DeepLinkService;
   deep_link_store: DeepLinkStore;
   infohub_store: InfoHubStore;
@@ -73,6 +78,7 @@ export function mount_reactors(context: ReactorContext): () => void {
       context.vault_store,
       context.editor_service,
     ),
+    create_annotation_sync_reactor(context),
     create_editor_width_reactor(context.ui_store),
     create_editor_zoom_reactor(context.ui_store),
     create_autosave_reactor(

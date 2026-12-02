@@ -69,6 +69,7 @@ export function create_watcher_web_adapter(
       if (vault_id !== WORKSPACE_SOURCE) void check_source_commit(vault_id);
       return;
     }
+    if (event.type !== "files") return;
     if (vault_id !== WORKSPACE_SOURCE) return;
     for (const change of await files.classify_workspace_changes(event.changes))
       if (watched === vault_id)

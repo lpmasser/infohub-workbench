@@ -1,60 +1,74 @@
-// A note to the Agents, kept in the document itself as an HTML comment on
-// lines of its own, right after the block it is about:
-//   <!-- 批注 2026-11-09 lpmasser：时间不对，应该是 11-06 -->
-// The rules match work-ontology core/annotations.mjs: a full-width colon is
-// the written form, a half-width one is accepted; content may span lines but
-// may not hold another comment.
+import type {
+  AnnotationAnchor,
+  DocumentAnnotation,
+} from "$lib/features/annotation/types/annotation";
 
-export type Annotation = {
-  date: string;
-  author: string;
-  text: string;
+export type PartitionedAnnotations = {
+  top: DocumentAnnotation[];
+  anchored: DocumentAnnotation[];
 };
 
-const pattern =
-  /^<!--[\t ]*批注[\t ]+(\S+)[\t ]+([^：:\r\n]*?)[：:]([\s\S]*?)-->$/;
+export type PositionedCardInput = {
+  id: string;
+  desired_top: number;
+  height: number;
+};
 
-function is_iso_date(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const time = Date.parse(value);
-  return (
-    Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value
-  );
+export type PositionedCard = {
+  id: string;
+  top: number;
+};
+
+// Whole-document, missing, and ambiguous annotations have no highlight anchor
+// and sit at the top of the right rail; anchored ones (including newly created
+// annotations on unsaved buffer text with a live local range) align with text.
+export function partition_annotations(
+  annotations: readonly DocumentAnnotation[],
+  local_anchors: Readonly<Record<string, AnnotationAnchor>> = {},
+): PartitionedAnnotations {
+  const top: DocumentAnnotation[] = [];
+  const anchored: DocumentAnnotation[] = [];
+  for (const item of annotations) {
+    if (
+      (item.state === "anchored" && item.anchor !== null) ||
+      (item.state === "missing" && Object.hasOwn(local_anchors, item.id))
+    ) {
+      anchored.push(item);
+    } else {
+      top.push(item);
+    }
+  }
+  return { top, anchored };
 }
 
-export function parse_annotation(source: string): Annotation | null {
-  const match = pattern.exec(source.trim());
-  if (!match) return null;
-  const [, date = "", raw_author = "", raw_text = ""] = match;
-  const author = raw_author.trim();
-  const text = raw_text.trim();
-  if (
-    !is_iso_date(date) ||
-    !author ||
-    !text ||
-    text.includes("<!--") ||
-    text.includes("-->")
-  )
-    return null;
-  return { date, author, text };
+// Places anchored cards near their text vertically while stacking crowded cards
+// downward so cards never overlap each other or the top section.
+export function layout_anchored_cards(
+  items: readonly PositionedCardInput[],
+  min_top: number,
+  gap: number,
+): PositionedCard[] {
+  const ordered = items
+    .map((item, index) => ({ ...item, index }))
+    .sort((a, b) => a.desired_top - b.desired_top || a.index - b.index);
+  let cursor = min_top;
+  const placed: PositionedCard[] = [];
+  for (const item of ordered) {
+    const top = Math.max(item.desired_top, cursor);
+    placed.push({ id: item.id, top });
+    cursor = top + item.height + gap;
+  }
+  return placed;
 }
 
-// Why this text cannot be an annotation, or null when it can.
-export function annotation_text_problem(text: string): string | null {
-  const trimmed = text.trim();
-  if (!trimmed) return "写点内容再提交";
-  if (trimmed.includes("-->") || trimmed.includes("<!--"))
-    return "内容里不能有 <!-- 或 -->";
+export function validate_annotation_content(content: string): string | null {
+  if (!content.trim()) return "写点内容再提交";
   return null;
 }
 
-export function format_annotation(annotation: Annotation): string {
-  return `<!-- 批注 ${annotation.date} ${annotation.author}：${annotation.text.trim()} -->`;
-}
-
-// The writer's calendar day, not UTC.
-export function local_date(now_ms: number): string {
-  const date = new Date(now_ms);
+export function format_annotation_time(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
   const pad = (value: number) => String(value).padStart(2, "0");
-  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }

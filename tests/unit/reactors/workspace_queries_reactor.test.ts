@@ -35,7 +35,6 @@ it("refreshes an open search on index completion without subscribing to the acti
     vault_store: new VaultStore(),
     infohub_store: new InfoHubStore(),
     editor_service: { refresh_frontmatter() {} } as never,
-    annotation_service: { refresh: () => Promise.resolve() } as never,
     infohub_service: {
       select() {},
       watch_sync: () => () => {},
@@ -107,7 +106,6 @@ it("does no overview IO while idle, refreshes when the overview sidebar becomes 
     search_store,
     ui_store,
     vault_store,
-    annotation_service: { refresh: () => Promise.resolve() } as never,
     infohub_service: service,
     action_registry: { execute: () => Promise.resolve() } as never,
   });

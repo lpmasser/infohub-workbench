@@ -1,6 +1,6 @@
 import { untrack } from "svelte";
 import { InfoHubService } from "$lib/features/infohub";
-import { AnnotationService, parse_annotation } from "$lib/features/annotation";
+import { AnnotationService } from "$lib/features/annotation";
 import { DeepLinkService } from "$lib/features/deep_link";
 import type { Ports } from "$lib/app/di/app_ports";
 import { create_app_stores } from "$lib/app/bootstrap/create_app_stores";
@@ -46,8 +46,7 @@ export function create_app_context(input: {
     input.ports.annotations,
     stores.annotation,
     stores.vault,
-    input.username,
-    now_ms,
+    stores.editor,
   );
 
   const deep_link_service = new DeepLinkService(
@@ -80,12 +79,20 @@ export function create_app_context(input: {
             ? references[id]
             : undefined;
         }),
-      annotations: {
-        label: "批注",
-        parse: parse_annotation,
-        can_remove: (note) => annotation_service.is_own(note.author),
-        on_request: () =>
-          void action_registry.execute(ACTION_IDS.annotation_request),
+      on_annotation_request: (selection) =>
+        void action_registry.execute(ACTION_IDS.annotation_request, selection),
+      on_annotation_click: (id) =>
+        void action_registry.execute(ACTION_IDS.annotation_select, {
+          id,
+          open_sheet:
+            typeof matchMedia === "function" &&
+            matchMedia("(max-width: 640px)").matches,
+        }),
+      on_annotation_layout: (snapshot) => {
+        stores.annotation.set_layout(snapshot);
+      },
+      on_scroll: (scroll_top) => {
+        stores.annotation.set_scroll_top(scroll_top);
       },
       on_reference_click: (path) =>
         void action_registry.execute(ACTION_IDS.note_open, path),
@@ -247,6 +254,7 @@ export function create_app_context(input: {
   const cleanup_reactors = mount_reactors({
     infohub_service,
     annotation_service,
+    annotation_store: stores.annotation,
     deep_link_service,
     deep_link_store: stores.deep_link,
     infohub_store: stores.infohub,

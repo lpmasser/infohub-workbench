@@ -113,7 +113,11 @@ export class WebApi {
       if (response.ok || response.status === 304) return response;
       const error = await error_from_response(response);
       const delay = BUSY_RETRY_DELAYS_MS[attempt];
-      if (response.status === 503 && delay !== undefined) {
+      if (
+        response.status === 503 &&
+        error.code !== "PUBLISH_FAILED" &&
+        delay !== undefined
+      ) {
         await new Promise((resolve) => setTimeout(resolve, delay));
         continue;
       }
@@ -157,6 +161,15 @@ export class WebApi {
       headers: { "Content-Type": "application/json", ...options.headers },
       body: JSON.stringify(body),
     });
+  }
+
+  delete_json<T>(path: string, expected_version: number, query?: Query) {
+    return this.json<T>(
+      "DELETE",
+      path,
+      expected_version,
+      query ? { query } : {},
+    );
   }
 }
 

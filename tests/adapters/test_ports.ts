@@ -40,7 +40,31 @@ export function create_test_ports(): Ports {
       on_history_move: () => () => {},
     },
     annotations: {
-      list: () => Promise.resolve({ entries: [], issues: [] }),
+      get: (source, path) =>
+        Promise.resolve({
+          source,
+          commit: null,
+          path,
+          base: "",
+          annotations: [],
+        }),
+      create: (input) =>
+        Promise.resolve({
+          annotation: {
+            id: "2026-12-02-00000000",
+            author: "tester",
+            via: "web",
+            created: "2026-12-02T00:00:00.000Z",
+            content: input.content,
+            quote: input.quote ?? null,
+            state: input.quote ? "anchored" : "whole",
+            anchor: null,
+            deletable: true,
+          },
+          commit: "0000000",
+        }),
+      remove: (_source, id) => Promise.resolve({ id, commit: "0000000" }),
+      subscribe: () => () => {},
     },
     vault: create_test_vault_adapter(),
     notes: create_test_notes_adapter(),
