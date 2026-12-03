@@ -4,7 +4,8 @@ import {
   auth_start_path,
   current_return_path,
   popup_auth_start_path,
-  strip_auth_error,
+  signed_out_path,
+  strip_sign_in_params,
 } from "$lib/features/web_session";
 
 describe("web auth flow", () => {
@@ -20,14 +21,35 @@ describe("web auth flow", () => {
   });
 
   it("removes authError while keeping the deep link, source query and heading", () => {
-    const stripped = strip_auth_error(
+    const stripped = strip_sign_in_params(
       new URL(
         "https://infohub.example/o/work_item-1?source=main&authError=denied#标题",
       ),
     );
     expect(stripped).toEqual({
       error: "denied",
+      signed_out: false,
       path: "/o/work_item-1?source=main#%E6%A0%87%E9%A2%98",
+    });
+  });
+
+  it("recognizes the signed-out landing page and cleans its address", () => {
+    expect(
+      strip_sign_in_params(
+        new URL("https://infohub.example" + signed_out_path()),
+      ),
+    ).toEqual({ error: null, signed_out: true, path: "/" });
+  });
+
+  it("leaves an address without sign-in parameters untouched", () => {
+    expect(
+      strip_sign_in_params(
+        new URL("https://infohub.example/f/a%20b.md?source=main"),
+      ),
+    ).toEqual({
+      error: null,
+      signed_out: false,
+      path: "/f/a%20b.md?source=main",
     });
   });
 

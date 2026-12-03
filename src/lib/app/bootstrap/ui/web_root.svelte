@@ -6,7 +6,8 @@
     auth_error_message,
     current_return_path,
     LoginPanel,
-    strip_auth_error,
+    signed_out_path,
+    strip_sign_in_params,
     type WebAuthProvider,
   } from "$lib/features/web_session";
   import { error_message } from "$lib/shared/utils/error_message";
@@ -26,6 +27,10 @@
   let popup_error = $state<string | null>(null);
   let popup_blocked = $state(false);
   let expired_provider_failed = $state(false);
+  // Opening the site signed out goes straight to the platform, which comes
+  // back at once while the browser is signed in there. After a failed sign-in
+  // (it would loop) or signing out, stay on the panel instead.
+  let manual_sign_in = false;
 
   let popup_message = $derived(
     popup_blocked
@@ -41,6 +46,10 @@
       if (info) {
         username = info.username;
         status = "signed_in";
+        return;
+      }
+      if (!manual_sign_in) {
+        start_full_login();
         return;
       }
       provider = await session.auth_provider();
@@ -83,11 +92,11 @@
   }
 
   onMount(() => {
-    const stripped = strip_auth_error(ports.location.current());
-    if (stripped.error !== null) {
+    const stripped = strip_sign_in_params(ports.location.current());
+    manual_sign_in = stripped.error !== null || stripped.signed_out;
+    if (stripped.error !== null)
       sign_in_error = auth_error_message(stripped.error);
-      ports.location.replace_initial(stripped.path);
-    }
+    if (manual_sign_in) ports.location.replace_initial(stripped.path);
 
     const stop_signed_out = session.on_signed_out(() => {
       if (status === "signed_in" && !expired) {
@@ -117,7 +126,7 @@
   async function sign_out() {
     await session.logout();
     // A fresh page drops every in-memory snapshot of the old session.
-    window.location.reload();
+    window.location.assign(signed_out_path());
   }
 </script>
 

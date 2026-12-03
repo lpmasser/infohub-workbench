@@ -1,5 +1,9 @@
-// OAuth addresses and the transient authError the backend puts in the
-// address bar when a full-page sign-in fails.
+// OAuth addresses and the transient parameters in the address bar: authError,
+// which the backend adds when a full-page sign-in fails, and signedOut, which
+// the page adds after signing out. Either one keeps the page on the sign-in
+// panel instead of going straight to the platform.
+
+const SIGNED_OUT = "signedOut";
 
 export function auth_error_message(error: string): string {
   if (error === "not_member")
@@ -12,19 +16,27 @@ function path_query_hash(url: URL): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-export function strip_auth_error(url: URL): {
+export function strip_sign_in_params(url: URL): {
   error: string | null;
+  signed_out: boolean;
   path: string;
 } {
   const error = url.searchParams.get("authError");
-  if (error === null) return { error: null, path: path_query_hash(url) };
+  const signed_out = url.searchParams.has(SIGNED_OUT);
+  if (error === null && !signed_out)
+    return { error, signed_out, path: path_query_hash(url) };
   const clean = new URL(url.href);
   clean.searchParams.delete("authError");
-  return { error, path: path_query_hash(clean) };
+  clean.searchParams.delete(SIGNED_OUT);
+  return { error, signed_out, path: path_query_hash(clean) };
 }
 
 export function current_return_path(url: URL): string {
-  return strip_auth_error(url).path;
+  return strip_sign_in_params(url).path;
+}
+
+export function signed_out_path(): string {
+  return `/?${SIGNED_OUT}=1`;
 }
 
 export function auth_start_path(return_path: string): string {
