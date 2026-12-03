@@ -1,6 +1,15 @@
 export type {
+  WebAuthProvider,
+  WebAuthResult,
   WebSessionInfo,
   WebSessionPort,
 } from "$lib/features/web_session/ports";
+export {
+  auth_error_message,
+  auth_start_path,
+  current_return_path,
+  popup_auth_start_path,
+  strip_auth_error,
+} from "$lib/features/web_session/domain/auth_flow";
 export { create_web_session_adapter } from "$lib/features/web_session/adapters/web_session_adapter";
-export { default as LoginForm } from "$lib/features/web_session/ui/login_form.svelte";
+export { default as LoginPanel } from "$lib/features/web_session/ui/login_panel.svelte";

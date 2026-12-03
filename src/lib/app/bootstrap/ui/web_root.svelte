@@ -2,7 +2,14 @@
   import { onMount } from "svelte";
   import AppRoot from "$lib/app/bootstrap/ui/app_root.svelte";
   import { create_prod_ports } from "$lib/app/create_prod_ports";
-  import { LoginForm } from "$lib/features/web_session";
+  import {
+    auth_error_message,
+    current_return_path,
+    LoginPanel,
+    strip_auth_error,
+    type WebAuthProvider,
+  } from "$lib/features/web_session";
+  import { error_message } from "$lib/shared/utils/error_message";
 
   const { ports, session } = create_prod_ports();
 
@@ -14,36 +21,98 @@
   let expired = $state(false);
   let error = $state<string | null>(null);
   let username = $state<string | null>(null);
+  let provider = $state<WebAuthProvider | null>(null);
+  let sign_in_error = $state<string | null>(null);
+  let popup_error = $state<string | null>(null);
+  let popup_blocked = $state(false);
+  let expired_provider_failed = $state(false);
 
-  function check_session() {
+  let popup_message = $derived(
+    popup_blocked
+      ? "浏览器拦住了登录弹窗。请允许本站弹窗后再点。"
+      : popup_error,
+  );
+
+  async function check_session() {
     status = "checking";
-    session
-      .current()
-      .then((info) => {
-        username = info?.username ?? null;
-        status = info ? "signed_in" : "signed_out";
-      })
-      .catch((failure: unknown) => {
-        error = failure instanceof Error ? failure.message : String(failure);
-        status = "error";
-      });
+    error = null;
+    try {
+      const info = await session.current();
+      if (info) {
+        username = info.username;
+        status = "signed_in";
+        return;
+      }
+      provider = await session.auth_provider();
+      status = "signed_out";
+    } catch (failure: unknown) {
+      error = error_message(failure);
+      status = "error";
+    }
+  }
+
+  async function load_expired_provider() {
+    if (provider) return;
+    expired_provider_failed = false;
+    try {
+      provider = await session.auth_provider();
+    } catch (failure: unknown) {
+      expired_provider_failed = true;
+      popup_error = `无法获取登录方式：${error_message(failure)}`;
+    }
+  }
+
+  function prepare_expired_login() {
+    popup_error = null;
+    popup_blocked = false;
+    void load_expired_provider();
+  }
+
+  function start_full_login() {
+    session.begin_login(current_return_path(ports.location.current()));
+  }
+
+  function start_popup_login() {
+    popup_error = null;
+    popup_blocked = !session.open_login_popup();
+  }
+
+  function retry_expired_provider() {
+    popup_error = null;
+    void load_expired_provider();
   }
 
   onMount(() => {
-    const stop = session.on_signed_out(() => {
-      if (status === "signed_in") expired = true;
-      else status = "signed_out";
-    });
-    check_session();
-    return stop;
-  });
+    const stripped = strip_auth_error(ports.location.current());
+    if (stripped.error !== null) {
+      sign_in_error = auth_error_message(stripped.error);
+      ports.location.replace_initial(stripped.path);
+    }
 
-  async function sign_in(name: string, password: string) {
-    const info = await session.login(name, password);
-    username = info.username;
-    expired = false;
-    status = "signed_in";
-  }
+    const stop_signed_out = session.on_signed_out(() => {
+      if (status === "signed_in" && !expired) {
+        expired = true;
+        prepare_expired_login();
+      } else if (status !== "checking" && status !== "signed_in") {
+        status = "signed_out";
+      }
+    });
+    const stop_auth_result = session.on_auth_result((result) => {
+      if (!expired) return;
+      if (result.ok) {
+        expired = false;
+        popup_error = null;
+        popup_blocked = false;
+      } else {
+        popup_error = auth_error_message(result.error);
+      }
+    });
+    void check_session();
+    return () => {
+      stop_signed_out();
+      stop_auth_result();
+    };
+  });
 
   async function sign_out() {
     await session.logout();
@@ -64,15 +133,25 @@
     {@attach (dialog) => dialog.showModal()}
     oncancel={(event) => event.preventDefault()}
   >
-    <LoginForm
+    <LoginPanel
       title="InfoHub"
+      label={provider?.label ?? null}
       message="登录已过期。重新登录后继续，未保存的内容仍在页面上。"
-      on_submit={sign_in}
+      error={popup_message}
+      on_login={start_popup_login}
+      on_retry_provider={expired_provider_failed
+        ? retry_expired_provider
+        : null}
     />
   </dialog>
 {:else if status === "signed_out"}
   <div class="WebRoot__gate">
-    <LoginForm title="InfoHub" on_submit={sign_in} />
+    <LoginPanel
+      title="InfoHub"
+      label={provider?.label ?? null}
+      error={sign_in_error}
+      on_login={start_full_login}
+    />
   </div>
 {:else if status === "checking"}
   <div class="WebRoot__gate"><p class="WebRoot__note">正在连接…</p></div>
@@ -101,6 +180,8 @@
     /* An open app dialog disables pointer events on body. */
     pointer-events: auto;
     margin: auto;
+    width: 22rem;
+    max-width: calc(100vw - 2rem);
     padding: 0;
     border: none;
     background: transparent;

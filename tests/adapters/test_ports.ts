@@ -37,6 +37,7 @@ export function create_test_ports(): Ports {
       current: () => new URL("http://localhost/"),
       push: () => {},
       replace: () => {},
+      replace_initial: () => {},
       on_history_move: () => () => {},
     },
     annotations: {

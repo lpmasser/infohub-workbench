@@ -65,14 +65,18 @@ export class WebEvents {
     };
   }
 
-  // After signing in again. The new connection starts with "ready", so every
-  // listener rebuilds its snapshot.
+  // After signing in again. The old connection may have missed changes while
+  // the session was out, so always start fresh: the new connection starts with
+  // "ready" and every listener rebuilds its snapshot.
   resume(): void {
-    if (!this.signed_out) return;
     this.signed_out = false;
     this.failures = 0;
-    if (!this.source && !this.reconnect_timer && this.listeners.size > 0)
-      this.connect();
+    if (this.listeners.size === 0) return;
+    if (this.reconnect_timer) clearTimeout(this.reconnect_timer);
+    this.reconnect_timer = null;
+    this.source?.close();
+    this.source = null;
+    this.connect();
   }
 
   close(): void {

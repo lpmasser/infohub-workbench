@@ -121,8 +121,7 @@ export class WebApi {
         await new Promise((resolve) => setTimeout(resolve, delay));
         continue;
       }
-      if (response.status === 401 && path !== "/api/login")
-        this.notify_unauthenticated();
+      if (response.status === 401) this.notify_unauthenticated();
       throw error;
     }
   }

@@ -12,6 +12,9 @@ export function create_location_web_adapter(): LocationPort {
     replace(href) {
       replaceState(href, {});
     },
+    replace_initial(href) {
+      window.history.replaceState(window.history.state, "", href);
+    },
     on_history_move(listener) {
       const handle = () => {
         listener(new URL(window.location.href));
